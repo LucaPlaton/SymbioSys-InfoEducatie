@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SymbioSys — Quantum Bio-Digital Platform</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    /* ── CAMERA PAGE STYLES ── */
+    .camera-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .camera-feed-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 0; overflow: hidden; position: relative;
+    }
+    .camera-feed-card::before {
+      content: ''; position: absolute; width: 8px; height: 8px;
+      border-top: 2px solid var(--teal); border-left: 2px solid var(--teal); top: 0; left: 0; z-index: 2;
+    }
+    .camera-feed-card::after {
+      content: ''; position: absolute; width: 8px; height: 8px;
+      border-bottom: 2px solid var(--teal); border-right: 2px solid var(--teal); bottom: 0; right: 0; z-index: 2;
+    }
+    .cam-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(4,7,12,0.6);
+    }
+    .cam-title { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--blue); letter-spacing: 1px; }
+    .cam-status-row { display: flex; align-items: center; gap: 7px; }
+    .cam-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transition: all 0.3s; }
+    .cam-status-txt { font-family: var(--font-mono); font-size: 10px; color: var(--muted); font-weight: 600; }
+
+    .cam-viewport {
+      position: relative; width: 100%; aspect-ratio: 4/3;
+      background: #030508; display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+    }
+    .cam-viewport video, .cam-viewport img.rpi-stream-img {
+      width: 100%; height: 100%; object-fit: cover; display: none;
+    }
+    .cam-placeholder {
+      width: 100%; height: 100%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 12px;
+    }
+    .cam-placeholder-icon { font-size: 48px; opacity: 0.2; }
+    .cam-placeholder-txt { font-family: var(--font-mono); font-size: 11px; color: var(--muted); text-align: center; line-height: 1.6; }
+    .capture-flash {
+      position: absolute; inset: 0; background: #fff; opacity: 0;
+      pointer-events: none; transition: opacity 0.1s; z-index: 5;
+    }
+    .cam-controls { padding: 14px 20px; display: flex; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--border); background: rgba(4,7,12,0.4); }
+    .cam-btn {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      padding: 8px 16px; border-radius: 4px; border: none; cursor: pointer; transition: all 0.2s;
+    }
+    .cam-btn-green { background: rgba(0,255,102,0.1); color: var(--green); border: 1px solid rgba(0,255,102,0.3); }
+    .cam-btn-green:hover { background: rgba(0,255,102,0.2); box-shadow: 0 0 10px var(--green-glow); }
+    .cam-btn-red { background: rgba(255,42,95,0.1); color: var(--red); border: 1px solid rgba(255,42,95,0.3); }
+    .cam-btn-red:hover { background: rgba(255,42,95,0.2); }
+    .cam-btn-blue { background: rgba(0,210,255,0.1); color: var(--blue); border: 1px solid rgba(0,210,255,0.3); }
+    .cam-btn-blue:hover { background: rgba(0,210,255,0.2); box-shadow: 0 0 10px var(--blue-glow); }
+    .cam-btn-purple { background: rgba(191,85,236,0.1); color: var(--purple); border: 1px solid rgba(191,85,236,0.3); }
+    .cam-btn-purple:hover { background: rgba(191,85,236,0.2); box-shadow: 0 0 10px var(--purple-glow); }
+    .cam-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .rpi-config { padding: 14px 20px; border-bottom: 1px solid var(--border); background: rgba(4,7,12,0.3); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .rpi-input {
+      background: rgba(4,7,12,0.9); border: 1px solid var(--border); border-radius: 4px;
+      padding: 8px 12px; color: #fff; font-family: var(--font-mono); font-size: 12px;
+      width: 150px; transition: border-color 0.2s;
+    }
+    .rpi-input:focus { border-color: var(--teal); outline: none; }
+    .rpi-input-port { width: 70px; }
+    .rpi-label { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+
+    .analysis-box {
+      margin-top: 20px; display: none; background: rgba(4,7,12,0.8);
+      border: 1px solid rgba(191,85,236,0.3); border-radius: 6px; padding: 20px;
+    }
+    .analysis-title { font-family: var(--font-mono); font-size: 11px; color: var(--purple); font-weight: 700; margin-bottom: 12px; }
+    .analysis-result { font-size: 13.5px; line-height: 1.7; color: #e2e8f0; }
+
+    .snapshot-preview {
+      margin-top: 20px; display: none; border: 1px solid rgba(0,210,255,0.2);
+      border-radius: 6px; overflow: hidden;
+    }
+    .snapshot-preview img { width: 100%; display: block; }
+    .snapshot-label { font-family: var(--font-mono); font-size: 10px; color: var(--muted); padding: 8px 12px; border-top: 1px solid var(--border); background: rgba(4,7,12,0.6); }
+
+    .rpi-instruction-card {
+      background: rgba(4,7,12,0.7); border: 1px solid rgba(0,245,212,0.2); border-radius: 6px;
+      padding: 20px; margin-top: 24px;
+    }
+    .rpi-instruction-title { font-family: var(--font-mono); font-size: 11px; color: var(--teal); font-weight: 700; margin-bottom: 14px; letter-spacing: 1px; }
+    .rpi-code {
+      background: rgba(0,0,0,0.6); border: 1px solid rgba(0,245,212,0.15); border-radius: 4px;
+      padding: 14px 16px; font-family: var(--font-mono); font-size: 12px; line-height: 1.8;
+      color: #cdd9f0; overflow-x: auto; white-space: pre;
+    }
+    .rpi-code .c-green { color: var(--green); }
+    .rpi-code .c-teal { color: var(--teal); }
+    .rpi-code .c-purple { color: var(--purple); }
+    .rpi-code .c-muted { color: var(--muted); }
+
+    canvas#capture-canvas { display: none; }
+
+    @media(max-width: 900px) {
+      .camera-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="cyber-grid"></div>
+<div class="cyber-scanlines"></div>
+
+<nav class="nav">
+  <div class="nav-logo">SYMBIOSYS</div>
+  <div class="nav-sep"></div>
+<div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('landing')">System Home</button>
+    <button class="nav-tab" onclick="showPage('dashboard')">Telemetry IoT</button>
+    <button class="nav-tab" onclick="showPage('energy')">Regression Model</button>
+    <button class="nav-tab" onclick="showPage('camera')"> Camera Vizuală</button>
+    <button class="nav-tab" onclick="showPage('hud')"> Interfață LCD (HUD)</button>
+  </div>
+  <div class="nav-right">
+    <div class="nav-live"><div class="live-dot"></div>CORE ONLINE</div>
+    <button class="btn-chat" onclick="toggleSidebar()">⚡ INTERFAȚĂ AI</button>
+    <div class="nav-clock" id="clock">--:--:--</div>
+  </div>
+</nav>
+
+<div class="main-wrapper">
+
+  <!-- ── HOME ── -->
+  <section id="page-landing" class="page active">
+    <div class="hero-section">
+      <div class="hero-tag">// INFORMATICA PENTRU VIITOR &middot; Olimpiada Nationala de Creativitate Stiintifica </div>
+      <h1 class="hero-title">SymbioSys</h1>
+      <div class="typewriter-container">
+        <span id="typewriter" class="hero-subtitle"></span><span class="cursor">_</span>
+      </div>
+      <p class="hero-desc">
+        O platformă cibernetică avansată de cercetare bazată pe sisteme de suport vital în circuit închis (BLSS). Integrare sinergică computațională între un compostor aerob automatizat, un bioreactor fototrofic cu <em>Chlorella vulgaris</em> și un sistem hidroponic NFT controlat prin microcontrolere IoT și predictori statistici de regresie.
+      </p>
+      <div class="hero-actions">
+        <button class="btn btn-primary" onclick="showPage('dashboard')">EXECUTE TELEMETRY INITIALIZATION</button>
+        <button class="btn btn-secondary" onclick="toggleSidebar()">BOOT AI ASSISTANT TERMINAL</button>
+      </div>
+    </div>
+    <div class="section-hdr">
+      <h3>[ SUBSISTEME CRITICE INTERCONECTATE ]</h3>
+    </div>
+    <div class="grid-3">
+      <div class="card bento-card">
+        <div class="card-icon" style="color:var(--orange)"></div>
+        <div class="card-title">Compostor Aerob</div>
+        <p class="card-p">Descompunere termofilă accelerată a deșeurilor organice. Monitorizare continuă a curbei termice și insuflării forțate de oxigen pentru optimizarea ratei de mineralizare.</p>
+      </div>
+      <div class="card bento-card">
+        <div class="card-icon" style="color:var(--green)"></div>
+        <div class="card-title">Bioreactor Algal</div>
+        <p class="card-p">Cultivare intensivă de <em>Chlorella vulgaris</em> pentru fixarea dioxidului de carbon și generare de biomasă proteică ridicată, utilizând un sistem fotoperiodic optimizat.</p>
+      </div>
+      <div class="card bento-card">
+        <div class="card-icon" style="color:var(--blue)"></div>
+        <div class="card-title">Sistem Hidroponic NFT</div>
+        <p class="card-p">Nutrient Film Technique echipat cu control automat al pH-ului și conductivității electrice (EC). Dozare precisă a levigatului stabilizat pentru nutriția plantelor.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── TELEMETRY ── -->
+  <section id="page-dashboard" class="page">
+    <div class="dash-header">
+      <div>
+        <h2 class="page-title">Monitorizare Telemetrică IoT</h2>
+        <p class="page-subtitle">Fluxuri de date agregate în timp real de la nodurile senzoriale active ESP8266 / Arduino</p>
+      </div>
+      <div class="day-selector">
+        <button class="day-btn" onclick="setDay(0)">Z1</button>
+        <button class="day-btn" onclick="setDay(1)">Z2</button>
+        <button class="day-btn" onclick="setDay(2)">Z3</button>
+        <button class="day-btn" onclick="setDay(3)">Z4</button>
+        <button class="day-btn" onclick="setDay(4)">Z5</button>
+        <button class="day-btn" onclick="setDay(5)">Z6</button>
+        <button class="day-btn" onclick="setDay(6)">Z7</button>
+        <button class="day-btn active" onclick="setDay(7)">Z8</button>
+        <button class="day-btn" onclick="setDay(8)">Z9</button>
+        <button class="day-btn" onclick="setDay(9)">Z10</button>
+      </div>
+    </div>
+    <div class="grid-4">
+      <div class="metric-card card-glow-purple">
+        <div class="metric-hdr"><span class="metric-label">TEMP. COMPOSTOR</span><span class="metric-status status-good">PHASE_THERMO</span></div>
+        <div class="metric-value" id="val-temp">47.3<span class="metric-unit">°C</span></div>
+        <div class="metric-footer">Sistem de control Histerezis [STABIL]</div>
+      </div>
+      <div class="metric-card card-glow-green">
+        <div class="metric-hdr"><span class="metric-label">CONCENTRAȚIE CO₂</span><span class="metric-status status-good">TRANSFER_OK</span></div>
+        <div class="metric-value" id="val-co2">860<span class="metric-unit">PPM</span></div>
+        <div class="metric-footer">Injecție activă în bioreactorul algal</div>
+      </div>
+      <div class="metric-card card-glow-blue">
+        <div class="metric-hdr"><span class="metric-label">UMIDITATE MATRICE</span><span class="metric-status status-good">OPTIMAL</span></div>
+        <div class="metric-value" id="val-hum">60<span class="metric-unit">%</span></div>
+        <div class="metric-footer">Sistem automat de umectare latent</div>
+      </div>
+      <div class="metric-card card-glow-orange">
+        <div class="metric-hdr"><span class="metric-label">STATUS PH (NFT)</span><span class="metric-status status-warning">CALIBRATING</span></div>
+        <div class="metric-value" id="val-ph">6.9<span class="metric-unit">pH</span></div>
+        <div class="metric-footer">Pompă peristaltică corecție [PULSE]</div>
+      </div>
+    </div>
+    <div class="grid-2" style="margin-top:24px">
+      <div class="chart-card">
+        <div class="chart-title">// DINAMICA MATRICEI TERMICE COMPOSTOR (24H)</div>
+        <div class="chart-container"><canvas id="tempChart"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">// CAPTURĂ ȘI FIXARE CO₂ BIOREACTOR VS MEDIU</div>
+        <div class="chart-container"><canvas id="co2Chart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── REGRESSION ── -->
+  <section id="page-energy" class="page">
+    <div class="section-hdr" style="margin-top:0">
+      <h3>[ MODEL PREDICTIV REGRESIE REȚEAUA E-TA ]</h3>
+    </div>
+    <div class="grid-regression">
+      <div class="reg-control-card">
+        <h4 style="font-family:var(--font-display);margin-bottom:12px;color:var(--purple)">Predictor Energetic Actuatori</h4>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:20px;line-height:1.5;">
+          Calculează consumul predictiv al pompelor de recirculare și al sistemelor fotoperiodice pe baza vectorilor matriciali de mediu.
+        </p>
+        <form id="regressionForm" onsubmit="event.preventDefault(); calculateRegression();">
+          <div class="form-group">
+            <label class="form-label">TEMPERATURĂ AMBIENTALĂ (°C)</label>
+            <input type="number" class="form-input" id="reg-temp" value="23.5" step="0.1" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">DEBIT INSUFLARE AER (L/min)</label>
+            <input type="number" class="form-input" id="reg-flow" value="4.2" step="0.1" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">DENSITATE BIOMASĂ CHLORELLA (OD680)</label>
+            <input type="number" class="form-input" id="reg-od" value="1.15" step="0.01" required>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;margin-top:10px;">EXECUTE COMPUTATION PREDICȚIE RETA</button>
+        </form>
+        <div style="margin-top: 20px; border-top: 1px dashed var(--border); padding-top: 20px;">
+          <button class="btn btn-secondary" onclick="downloadCSV()" style="width:100%">📂 EXPORT SYSTEM DATALOGS (CSV)</button>
+        </div>
+      </div>
+      <div class="reg-result-card">
+        <div class="energy-result-box">
+          <div class="energy-label-big">// MATRICE ENERGETICĂ PREDICTIVĂ ESTIMATĂ</div>
+          <div class="energy-val-big" id="predicted-energy">1.50 kWh</div>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--green);margin-top:4px">ACCURACY INDEX R²: 0.9842 &middot; WEIGHT MATRIX COMPREHENSIVE</div>
+        </div>
+        <div style="flex:1;min-height:250px;margin-top:16px">
+          <canvas id="energyChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="page-camera" class="page">
+  <div class="dash-header">
+    <div>
+      <h2 class="page-title">Monitorizare Vizuală</h2>
+      <p class="page-subtitle">Sistem integrat de telemetrie și analiză spectrală prin Computer Vision</p>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 20px; justify-content: center; align-items: stretch; margin-top: 25px; padding: 0 20px; min-height: 500px;">
+      
+      <div style="flex: 1.5; background: rgba(10, 15, 25, 0.6); border: 1px solid #1a86ff; border-radius: 6px; padding: 20px; display: flex; flex-direction: column;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 15px; font-family: monospace; font-size: 11px; color: #aaa;">
+              <span>// NODE-CAM-01 • RASPBERRY PI</span>
+              <span style="color: #00ffcc; font-weight: bold;">● ONLINE</span>
+          </div>
+          
+          <div style="flex: 1; background: #000; border-radius: 4px; overflow: hidden; border: 1px solid rgba(26,134,255,0.3); display: flex; align-items: center; justify-content: center;">
+              <img src="http://172.20.10.3:8080/stream" style="width: 100%; height: 100%; object-fit: cover; display: block;">
+          </div>
+      </div>
+
+      <div class="sensors-cyberpanel" style="flex: 1; max-width: 400px; background: rgba(10, 15, 25, 0.75); border: 1px solid #1a86ff; box-shadow: 0 0 20px rgba(26, 134, 255, 0.2); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; font-family: 'Courier New', Courier, monospace;">
+          <h3 style="color: #1a86ff; margin-top: 0; font-size: 15px; letter-spacing: 2px; border-bottom: 2px solid #1a86ff; padding-bottom: 10px; margin-bottom: 20px; font-weight: bold; text-transform: uppercase;">
+              <span class="pulse-icon" style="display: inline-block; width: 8px; height: 8px; background: #00ffcc; border-radius: 50%; margin-right: 8px; box-shadow: 0 0 8px #00ffcc;"></span>
+              Telemetrie Bioreactor
+          </h3>
+          
+          <div style="display: flex; flex-direction: column; gap: 20px; flex: 1; justify-content: center;">
+              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; border-bottom: 1px dashed rgba(26, 134, 255, 0.2); padding-bottom: 6px;">
+                  <span style="color: rgba(255,255,255,0.7);">TEMPERATURĂ:</span>
+                  <strong id="real-temp" style="color: #00ffcc; font-size: 22px; text-shadow: 0 0 8px rgba(0,255,204,0.4);">-- °C</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; border-bottom: 1px dashed rgba(26, 134, 255, 0.2); padding-bottom: 6px;">
+                  <span style="color: rgba(255,255,255,0.7);">UMIDITATE AER:</span>
+                  <strong id="real-humid" style="color: #00ffcc; font-size: 22px; text-shadow: 0 0 8px rgba(0,255,204,0.4);">-- %</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; border-bottom: 1px dashed rgba(26, 134, 255, 0.2); padding-bottom: 6px;">
+                  <span style="color: rgba(255,255,255,0.7);">UMIDITATE SOL:</span>
+                  <strong id="real-soil" style="color: #00ffcc; font-size: 22px; text-shadow: 0 0 8px rgba(0,255,204,0.4);">-- %</strong>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; border-bottom: 1px dashed rgba(26, 134, 255, 0.2); padding-bottom: 6px;">
+                  <span style="color: rgba(255,255,255,0.7);">CALITATE AER:</span>
+                  <strong id="real-air" style="color: #00ffcc; font-size: 22px; text-shadow: 0 0 8px rgba(0,255,204,0.4);">-- ppm</strong>
+              </div>
+          </div>
+      </div>
+
+      <div style="flex: 1; max-width: 400px; background: rgba(10, 15, 25, 0.75); border: 1px solid #1a86ff; box-shadow: 0 0 20px rgba(26, 134, 255, 0.2); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; font-family: 'Courier New', Courier, monospace;">
+          <div>
+              <h3 style="color: #1a86ff; margin-top: 0; font-size: 15px; letter-spacing: 2px; border-bottom: 2px solid #1a86ff; padding-bottom: 10px; margin-bottom: 20px; font-weight: bold; text-transform: uppercase;">
+                  <span class="pulse-icon" style="display: inline-block; width: 8px; height: 8px; background: #00ffcc; border-radius: 50%; margin-right: 8px; box-shadow: 0 0 8px #00ffcc;"></span>
+                  Analiză Spectrală CV
+              </h3>
+              <p style="font-size: 13px; color: #aaa; line-height: 1.5; margin-bottom: 20px;">
+                  Sistemul OpenCV filtrează și analizează în timp real densitatea cromatică din spațiul de culoare HSV pentru a stabili saturația de clorofilă a culturii de <span style="color:#00ffcc;">Chlorella Vulgaris</span>.
+              </p>
+          </div>
+
+          <div style="border: 1px solid rgba(26, 134, 255, 0.4); background: rgba(0,0,0,0.4); padding: 20px; border-radius: 4px; box-shadow: inset 0 0 10px rgba(26,134,255,0.1);">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <span style="color: #1a86ff; font-weight: bold; font-size: 14px; letter-spacing: 1px;">ALGAE HEALTH:</span>
+                  <strong id="algae-health-index" style="color: #00ffcc; font-size: 26px; text-shadow: 0 0 10px #00ffcc;">-- %</strong>
+              </div>
+              <div style="font-size: 11px; color: #888; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px;">
+                  STATUS SISTEM: <span id="algae-status" style="color: #00ffcc; font-weight: bold; letter-spacing: 1px;">Sincronizare...</span>
+              </div>
+          </div>
+      </div>
+
+  </div>
+
+  <canvas id="capture-canvas" style="display: none;"></canvas>
+</section>
+
+<section id="page-hud" class="page" style="display: none; padding: 20px; font-family: 'Courier New', Courier, monospace; color: #fff;">
+    
+    <div class="dash-header" style="margin-bottom: 20px;">
+      <div>
+        <h2 class="page-title" style="color: #00ffcc; text-shadow: 0 0 10px rgba(0,255,204,0.3);">Terminal LCD</h2>
+      </div>
+    </div>  
+
+    <div style="display: flex; gap: 20px; justify-content: center; align-items: stretch; height: 45vh; min-height: 320px; margin-bottom: 20px;">
+        
+        <div style="flex: 1; max-width: 300px; background: rgba(10, 15, 25, 0.85); border: 1px solid #1a86ff; box-shadow: 0 0 15px rgba(26,134,255,0.2); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; align-items: center; text-align: center;">
+            <div style="width: 100%;">
+                <div style="font-size: 11px; color: #1a86ff; letter-spacing: 2px; margin-bottom: 5px;">// SYSTEM TIME</div>
+                <div id="hud-clock" style="font-size: 32px; font-weight: bold; color: #00ffcc; text-shadow: 0 0 15px #00ffcc; font-family: monospace;">00:00:00</div>
+            </div>
+            
+            <div style="position: relative; width: 120px; height: 120px; border: 2px dashed rgba(0,255,204,0.4); border-radius: 50%; display: flex; flex-direction: column; justify-content: center; align-items: center;">
+                <div style="font-size: 9px; color: #aaa; letter-spacing: 1px; margin-bottom: 3px;">ALGAE INDEX</div>
+                <div id="hud-health-index" style="font-size: 32px; font-weight: bold; color: #00ffcc; text-shadow: 0 0 10px #00ffcc;">--%</div>
+            </div>
+            
+            <div style="width: 100%; border-top: 1px solid rgba(26,134,255,0.2); padding-top: 10px;">
+                <div style="font-size: 11px; color: #888;">STATUS CULTURĂ:</div>
+                <div id="hud-status" style="font-weight: bold; font-size: 13px; color: #00ffcc; letter-spacing: 1px; margin-top: 3px; text-transform: uppercase;">Sincronizare...</div>
+            </div>
+        </div>
+
+        <div style="flex: 2; background: rgba(10, 15, 25, 0.85); border: 1px solid #1a86ff; box-shadow: 0 0 15px rgba(26,134,255,0.2); border-radius: 6px; padding: 20px; display: flex; flex-direction: column;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1a86ff; padding-bottom: 8px; margin-bottom: 15px;">
+                <h3 style="margin: 0; font-size: 13px; color: #1a86ff; letter-spacing: 2px; font-weight: bold;">// EVOLUȚIE BIOMASĂ ȘI PROGNOZĂ MODEL RETA</h3>
+                <span style="font-size: 11px; color: #00ffcc;">● REGRESIE ACTIVĂ</span>
+            </div>
+            <div style="flex: 1; position: relative; width: 100%; height: 100%;">
+                <canvas id="hudChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div style="background: rgba(5, 9, 16, 0.95); border: 1px solid #ff0055; box-shadow: 0 0 15px rgba(255,0,85,0.15); border-radius: 6px; padding: 15px; height: 23vh; min-height: 150px; display: flex; flex-direction: column;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,0,85,0.4); padding-bottom: 6px; margin-bottom: 10px; font-size: 11px; font-weight: bold; color: #ff0055; letter-spacing: 1px;">
+            <span>🤖 SYMBIOSYS KERNEL LOGS & DIAGNOSTIC SYSTEM</span>
+            <span style="color: #aaa;" id="kernel-status">STATUS: MONITORIZARE FLUX</span>
+        </div>
+        <div id="hud-console-logs" style="flex: 1; overflow-y: auto; font-family: monospace; font-size: 12px; line-height: 1.6; color: #cbd5e1; padding-right: 5px;">
+            </div>
+    </div>
+
+  </section>
+
+<!-- AI SIDEBAR -->
+<div class="sidebar" id="sidebar">
+  <div class="sb-header">
+    <div class="sb-title">📡 SYMBIOSYS_CORE_INTELLIGENCE</div>
+    <button class="sb-close" onclick="toggleSidebar()">✕</button>
+  </div>
+  <div class="sb-model-select">
+    <div class="sb-model-label">CONEXIUNE NEURALĂ ACTIVĂ</div>
+    <div class="sb-model-tabs"><button class="sb-model-btn">SymbioSys Neural Core</button></div>
+  </div>
+  <div class="sb-context">
+    <span style="color:var(--purple)">● SYS_CONTEXT:</span> &middot;Raspberry Pi &middot
+  </div>
+  <div class="sb-messages" id="sbMessages">
+    <div class="msg ai">
+      <div class="msg-sender">SymbioSys CORE AI</div>
+      <div class="msg-bubble">Terminal gata de interogare. Introduceți comanda sau interogați subsistemele regenerative...</div>
+    </div>
+  </div>
+  <div class="sb-input-area">
+    <div class="sb-suggestions">
+      <button class="sb-sug" onclick="sendSug(this)">Cum funcționează histerezisul?</button>
+      <button class="sb-sug" onclick="sendSug(this)">De ce Chlorella vulgaris?</button>
+      <button class="sb-sug" onclick="sendSug(this)">Explică sistemul NFT</button>
+    </div>
+    <div class="sb-input-row">
+      <textarea class="sb-input" id="sbInput" placeholder="Introduceți instrucțiunea tehnică..." rows="1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
+      <button class="sb-send" id="sbSend" onclick="sendMessage()">➤</button>
+    </div>
+  </div>
+</div>
+
+</div> <div class="sidebar" id="sidebar">
+  <div class="sb-header">
+    <div class="sb-title">📡 SYMBIOSYS_CORE_INTELLIGENCE</div>
+    <button class="sb-close" onclick="toggleSidebar()">✕</button>
+  </div>
+  <div class="sb-model-select">
+    <div class="sb-model-label">CONEXIUNE NEURALĂ ACTIVĂ</div>
+    <div class="sb-model-tabs"><button class="sb-model-btn">Gemini 1.5 Flash · SymbioSys Neural Core</button></div>
+  </div>
+  <div class="sb-context">
+    <span style="color:var(--purple)">● SYS_CONTEXT:</span> Closed-Loop Life Support System &middot; Node ESP8266 / Raspberry Pi
+  </div>
+  <div class="sb-messages" id="sbMessages">
+    <div class="msg ai">
+      <div class="msg-sender">SymbioSys CORE AI</div>
+      <div class="msg-bubble">Terminal gata de interogare. Introduceți comanda sau interogați subsistemele regenerative...</div>
+    </div>
+  </div>
+  <div class="sb-input-area">
+    <div class="sb-suggestions">
+      <button class="sb-sug" onclick="sendSug(this)">Cum funcționează histerezisul?</button>
+      <button class="sb-sug" onclick="sendSug(this)">De ce Chlorella vulgaris?</button>
+      <button class="sb-sug" onclick="sendSug(this)">Explică sistemul NFT</button>
+    </div>
+    <div class="nav-tabs">
+      <textarea class="sb-input" id="sbInput" placeholder="Introduceți instrucțiunea tehnică..." rows="1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
+      <button class="sb-send" id="sbSend" onclick="sendMessage()">➤</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="script.js"></script>
+</body>
+</html>
